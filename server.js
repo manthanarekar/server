@@ -149,6 +149,7 @@ async function startSession(label) {
 
 // ── Express app ───────────────────────────────────────────────────────────
 const app = express();
+app.set('trust proxy', true);
 app.use(express.json());
 
 app.use((req, res, next) => {
@@ -160,11 +161,20 @@ app.use((req, res, next) => {
 });
 
 // ── Swagger docs ──────────────────────────────────────────────────────────
+function getPublicBaseUrl(req) {
+  const forwardedProto = req.get('x-forwarded-proto');
+  const forwardedHost = req.get('x-forwarded-host');
+  const protocol = forwardedProto || req.protocol || 'http';
+  const host = forwardedHost || req.get('host');
+
+  if (host) return `${protocol}://${host}`;
+  return process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`;
+}
+
 const swaggerSpec = {
   openapi: '3.0.0',
   info: { title: 'WatiAlternative API', version: '1.0.0',
     description: 'WhatsApp sender — Baileys WebSocket, no browser needed. Works on Linux/PM2.' },
-  servers: [{ url: `http://localhost:${PORT}` }],
   tags: [{ name: 'Health' }, { name: 'Sessions' }, { name: 'Messages' }],
   paths: {
     '/health': { get: { tags: ['Health'], summary: 'Health check',
@@ -218,7 +228,17 @@ const swaggerSpec = {
   },
 };
 
-app.use('/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+app.get('/openapi.json', (req, res) => {
+  res.json({
+    ...swaggerSpec,
+    servers: [{ url: getPublicBaseUrl(req) }],
+  });
+});
+
+app.use('/docs', swaggerUi.serve, swaggerUi.setup(null, {
+  swaggerOptions: {
+    url: '/openapi.json',
+  },
   customSiteTitle: 'WatiAlternative API Docs',
   customCss: `
     .swagger-ui .topbar { background: #00a884; }
